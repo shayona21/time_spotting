@@ -8,6 +8,9 @@ Each event is written as one entry in an SRT file. The SRT timestamps are in
 milliseconds (the SRT standard), snapped to frame boundaries; the text of each
 entry carries the same IN / OUT as frame timecode, HH:MM:SS:FF.
 
+With --transcribe, each segment is also transcribed by Gemini (see transcribe.py):
+the text goes into the SRT entry and a CSV table is written next to the SRT.
+
 Requires: Python 3.8+, and ffmpeg + ffprobe on the PATH. No pip packages.
 
 Example:
@@ -26,6 +29,7 @@ Tuning knobs (see --help):
 """
 
 import argparse
+import csv
 import math
 import re
 import subprocess
@@ -205,6 +209,11 @@ def main():
                     help="flag events shorter than this many seconds (default 0.25)")
     ap.add_argument("--long-flag", type=float, default=15.0,
                     help="flag events longer than this many seconds (default 15)")
+    ap.add_argument("--transcribe", action="store_true",
+                    help="transcribe each segment with Gemini (needs GEMINI_API_KEY)")
+    ap.add_argument("--script", choices=["roman", "native"], default="roman",
+                    help="transcription script: roman = Roman letters (default), "
+                         "native = the language's own script, e.g. Devanagari")
     ap.add_argument("-o", "--output", help="SRT path (default: <audio name>_tcr.srt)")
     args = ap.parse_args()
 
@@ -258,17 +267,31 @@ def main():
             extended += 1
         no_room.append(out - ins[i] < min_f)
 
-    # ---- Write the SRT ---------------------------------------------------
+    # ---- Transcription (optional) ------------------------------------------
+    # Each segment's own speech (a, b) is sent, not the padded subtitle times.
+    transcripts = [None] * len(segments)
+    if args.transcribe and segments:
+        from transcribe import transcribe_segments
+        try:
+            transcripts = transcribe_segments(audio, segments, script=args.script)
+        except (RuntimeError, ValueError) as e:
+            sys.exit(f"Transcription failed: {e}")
+
+    # ---- Write the SRT and the CSV ----------------------------------------
     out_path = Path(args.output) if args.output else audio.with_name(audio.stem + "_tcr.srt")
     flagged = 0
     blocks = []
-    for n, ((a, b), f_in, f_out, tight) in enumerate(
-            zip(segments, ins, outs, no_room), start=1):
+    rows = []
+    for n, ((a, b), f_in, f_out, tight, said) in enumerate(
+            zip(segments, ins, outs, no_room, transcripts), start=1):
         text = []
         # The frame-accurate timecodes go in the text, because SRT timestamps
         # themselves are in milliseconds and cannot hold frames.
-        text.append("IN {}  OUT {}".format(tc.frames_to_tc(start_frames + f_in),
-                                           tc.frames_to_tc(start_frames + f_out)))
+        tc_in = tc.frames_to_tc(start_frames + f_in)
+        tc_out = tc.frames_to_tc(start_frames + f_out)
+        text.append("IN {}  OUT {}".format(tc_in, tc_out))
+        if said is not None and said["text"]:
+            text.append(said["text"])
         checks = []
         if b - a < args.short_flag:
             checks.append("very short, may be a click or breath")
@@ -276,9 +299,15 @@ def main():
             checks.append("very long, may be several lines merged")
         if tight:
             checks.append(f"under {args.min_duration:g} s, no room to extend")
+        if said is not None and said["confidence"] != "high":
+            reason = said["issue"] or said["confidence"] + " confidence"
+            checks.append(f"transcription {said['confidence']}: {reason}")
         if checks:
             text.append("CHECK: " + "; ".join(checks))
             flagged += 1
+        rows.append([n, tc_in, tc_out,
+                     said["text"] if said else "", said["confidence"] if said else "",
+                     "; ".join(checks)])
         blocks.append("{}\n{} --> {}\n{}\n".format(
             n,
             srt_time(tc.frames_to_seconds(start_frames + f_in)),
@@ -286,6 +315,14 @@ def main():
             "\n".join(text)))
     with open(out_path, "w", newline="\n", encoding="utf-8") as fh:
         fh.write("\n".join(blocks))
+    csv_path = None
+    if args.transcribe:
+        # utf-8-sig so Excel shows Devanagari / accented text correctly
+        csv_path = out_path.with_suffix(".csv")
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["#", "TCR IN", "TCR OUT", "Transcription", "Confidence", "Check"])
+            writer.writerows(rows)
 
     total = sum(b - a for a, b in events)
     print(f"File length      : {duration:.2f} s")
@@ -297,7 +334,18 @@ def main():
     print(f"Subtitles        : {len(segments)}  ({flagged} flagged CHECK)")
     print(f"Extended to min  : {extended}  (no room for {sum(no_room)})")
     print(f"Sound / silence  : {total:.1f} s / {duration - total:.1f} s")
+    if args.transcribe:
+        counts = {}
+        for said in transcripts:
+            if said is not None:
+                counts[said["confidence"]] = counts.get(said["confidence"], 0) + 1
+        order = ["high", "medium", "low", "failed"]
+        print("Transcription    : " + ", ".join(
+            f"{counts.get(level, 0)} {level}" for level in order if counts.get(level)) +
+            f"  ({'Roman letters' if args.script == 'roman' else 'original script'})")
     print(f"SRT written to   : {out_path}")
+    if csv_path:
+        print(f"CSV written to   : {csv_path}")
 
 
 if __name__ == "__main__":

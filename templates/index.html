@@ -32,6 +32,7 @@
   td.value input[type=text] { width:120px; padding:6px 8px; border:1px solid #cfcfd6;
           border-radius:6px; font-size:14px; }
   td.value .unit { color:var(--muted); font-size:13px; margin-left:6px; }
+  td.value select { padding:6px 8px; border:1px solid #cfcfd6; border-radius:6px; font-size:14px; }
   td.help { color:var(--muted); font-size:13px; }
   .actions { display:flex; gap:12px; align-items:center; }
   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:8px;
@@ -70,7 +71,8 @@
     <h2>&#10003; Done: {{ total }} subtitles from {{ filename }}</h2>
     <div class="actions" style="margin-bottom:16px">
       <a class="btn" href="{{ url_for('download', job=job, filename=srt_name) }}">Download SRT</a>
-      <span class="link">{{ srt_name }}</span>
+      {% if csv_name %}<a class="btn" href="{{ url_for('download', job=job, filename=csv_name) }}">Download CSV</a>{% endif %}
+      <span class="link">{{ srt_name }}{% if csv_name %} · {{ csv_name }}{% endif %}</span>
     </div>
     <pre class="summary">{{ summary }}</pre>
     <h2 style="color:var(--ink); margin-top:18px">First {{ preview|length }} subtitles</h2>
@@ -94,6 +96,12 @@
           <td class="value">
             {% if kind == 'bool' %}
               <input type="checkbox" name="{{ key }}" {% if values[key] %}checked{% endif %}>
+            {% elif kind == 'choice' %}
+              <select name="{{ key }}">
+                {% for value, text in choices[key].items() %}
+                <option value="{{ value }}" {% if values[key] == value %}selected{% endif %}>{{ text }}</option>
+                {% endfor %}
+              </select>
             {% else %}
               <input type="text" name="{{ key }}" value="{{ values[key] }}">
               <span class="unit">{{ unit }}</span>
@@ -110,7 +118,7 @@
       <div class="actions">
         <button type="submit" id="run">Create SRT</button>
         <a class="link" href="{{ url_for('index') }}">Reset to defaults</a>
-        <span class="working" id="working">Working… this can take a minute for a long file.</span>
+        <span class="working" id="working">Working… with transcription, a long file can take several minutes.</span>
       </div>
     </div>
   </form>

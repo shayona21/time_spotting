@@ -56,7 +56,17 @@ PARAMS = [
      "Minimum frames between one line's TCR OUT and the next TCR IN."),
     ("clean", "--clean", True, "bool", "Clean background noise", "",
      "Filter out rumble, hiss and steady noise before detecting."),
+    ("transcribe", "--transcribe", True, "bool", "Transcribe dialogue", "",
+     "Gemini writes what is said in each subtitle, and a CSV table is made too. "
+     "Lines it could not understand are marked CHECK."),
+    ("script", "--script", "roman", "choice", "Transcription script", "",
+     "Roman letters (e.g. \"kya kar rahe ho\") or the language's own script (e.g. Devanagari)."),
 ]
+
+# Options for "choice" settings: value -> label shown in the drop-down.
+CHOICES = {
+    "script": {"roman": "Roman letters", "native": "Original script"},
+}
 
 
 def defaults():
@@ -78,6 +88,12 @@ def build_args(form):
             continue
         raw = (form.get(key) or "").strip()
         values[key] = raw
+        if kind == "choice":
+            if raw in CHOICES[key]:
+                args += [flag, raw]
+            else:
+                errors.append(f"{label}: please choose an option.")
+            continue
         if kind == "fps":
             ok = re.fullmatch(r"\d{1,3}(\.\d{1,3})?", raw) is not None
         elif kind == "tc":
@@ -100,7 +116,7 @@ def preview(srt_path, n=10):
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    ctx = {"params": PARAMS, "values": defaults()}
+    ctx = {"params": PARAMS, "values": defaults(), "choices": CHOICES}
     if request.method == "GET":
         return render_template("index.html", **ctx)
 
@@ -142,6 +158,8 @@ def index():
         return render_template("index.html", **ctx)
 
     blocks, total = preview(out_dir / srt_name)
+    csv_name = Path(srt_name).stem + ".csv"
+    ctx.update(csv_name=csv_name if (out_dir / csv_name).exists() else None)
     ctx.update(job=job, srt_name=srt_name, summary=result.stdout.strip(),
                preview=blocks, total=total, filename=upload.filename)
     return render_template("index.html", **ctx)
