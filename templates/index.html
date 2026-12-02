@@ -33,6 +33,7 @@
           border-radius:6px; font-size:14px; }
   td.value .unit { color:var(--muted); font-size:13px; margin-left:6px; }
   td.value label.choice { display:block; white-space:nowrap; padding:2px 0; cursor:pointer; }
+  td.value select { padding:6px 8px; border:1px solid #cfcfd6; border-radius:6px; font-size:14px; }
   td.help { color:var(--muted); font-size:13px; }
   .actions { display:flex; gap:12px; align-items:center; }
   button, .btn { background:var(--accent); color:#fff; border:none; border-radius:8px;
@@ -96,6 +97,12 @@
           <td class="value">
             {% if kind == 'bool' %}
               <input type="checkbox" name="{{ key }}" {% if values[key] %}checked{% endif %}>
+            {% elif kind == 'select' %}
+              <select name="{{ key }}">
+                {% for value, text in choices[key].items() %}
+                <option value="{{ value }}" {% if values[key] == value %}selected{% endif %}>{{ text }}</option>
+                {% endfor %}
+              </select>
             {% elif kind == 'choice' %}
               {% for value, text in choices[key].items() %}
               <label class="choice">

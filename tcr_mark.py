@@ -214,6 +214,9 @@ def main():
     ap.add_argument("--script", choices=["roman", "native"], default="roman",
                     help="transcription script: roman = Roman letters (default), "
                          "native = the language's own script, e.g. Devanagari")
+    ap.add_argument("--language", default="Hindi",
+                    help="language of the dialogue, e.g. Hindi, Tamil, Telugu, Kannada, or "
+                         "'auto' to let Gemini detect it (default Hindi)")
     ap.add_argument("-o", "--output", help="SRT path (default: <audio name>_tcr.srt)")
     args = ap.parse_args()
 
@@ -273,7 +276,8 @@ def main():
     if args.transcribe and segments:
         from transcribe import transcribe_segments
         try:
-            transcripts = transcribe_segments(audio, segments, script=args.script)
+            transcripts = transcribe_segments(audio, segments, script=args.script,
+                                              language=args.language)
         except (RuntimeError, ValueError) as e:
             sys.exit(f"Transcription failed: {e}")
 
@@ -306,8 +310,8 @@ def main():
             text.append("CHECK: " + "; ".join(checks))
             flagged += 1
         rows.append([n, tc_in, tc_out,
-                     said["text"] if said else "", said["confidence"] if said else "",
-                     "; ".join(checks)])
+                     said["text"] if said else "", said["language"] if said else "",
+                     said["confidence"] if said else "", "; ".join(checks)])
         blocks.append("{}\n{} --> {}\n{}\n".format(
             n,
             srt_time(tc.frames_to_seconds(start_frames + f_in)),
@@ -321,7 +325,8 @@ def main():
         csv_path = out_path.with_suffix(".csv")
         with open(csv_path, "w", newline="", encoding="utf-8-sig") as fh:
             writer = csv.writer(fh)
-            writer.writerow(["#", "TCR IN", "TCR OUT", "Transcription", "Confidence", "Check"])
+            writer.writerow(["#", "TCR IN", "TCR OUT", "Transcription", "Language",
+                             "Confidence", "Check"])
             writer.writerows(rows)
 
     total = sum(b - a for a, b in events)
@@ -342,7 +347,7 @@ def main():
         order = ["high", "medium", "low", "failed"]
         print("Transcription    : " + ", ".join(
             f"{counts.get(level, 0)} {level}" for level in order if counts.get(level)) +
-            f"  ({'Roman letters' if args.script == 'roman' else 'original script'})")
+            f"  ({args.language}, {'Roman script' if args.script == 'roman' else 'native script'})")
     print(f"SRT written to   : {out_path}")
     if csv_path:
         print(f"CSV written to   : {csv_path}")

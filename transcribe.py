@@ -32,14 +32,36 @@ MAX_SEGMENT_SECONDS = 60.0      # longer segments are sent on their own, trimmed
 PARALLEL_REQUESTS = 4
 RETRIES = 3
 
-SCRIPTS = {
-    "roman": "Roman (Latin) letters",
-    "native": "Devanagari script (for any language that is not written in Devanagari, "
-              "use that language's own script)",
+SCRIPTS = ("roman", "native")
+
+# Language the user says the episode is in -> its native script. "auto" = Gemini decides.
+LANGUAGES = {
+    "Hindi": "Devanagari",
+    "Tamil": "Tamil script",
+    "Telugu": "Telugu script",
+    "Kannada": "Kannada script",
+    "Malayalam": "Malayalam script",
+    "Marathi": "Devanagari",
+    "Bengali": "Bengali script",
+    "Gujarati": "Gujarati script",
+    "Punjabi": "Gurmukhi",
+    "Odia": "Odia script",
+    "English": "Latin letters",
+}
+AUTO = "auto"
+
+# One example per language for the Roman-script rule (others get the general rule).
+ROMAN_EXAMPLES = {
+    "Hindi": "kya kar rahe ho",
+    "Tamil": "enna panra",
+    "Telugu": "em chestunnavu",
+    "Kannada": "enu madtha idiya",
+    "Malayalam": "entha cheyyunne",
+    "Marathi": "kay kartoys",
 }
 
 PROMPT = """You are transcribing dialogue from a TV episode for a dubbing studio.
-The language is usually Hindi, sometimes mixed with English words.
+{language_line}
 
 You will receive numbered audio segments. Transcribe each one exactly as spoken.
 
@@ -54,17 +76,43 @@ Rules:
 Judge your own transcription honestly for every segment:
 - confidence "high": every word clearly heard.
 - confidence "medium": mostly clear, but a word or two is uncertain.
-- confidence "low": you could not understand most of it, the language is not one you
-  can transcribe well, it is not Hindi or English, the audio is too noisy or music-heavy,
-  or several people talk over each other.
+- confidence "low": you could not understand most of it, {language_check}it is a
+  language you cannot transcribe well, the audio is too noisy or music-heavy, or several
+  people talk over each other.
 - When confidence is not "high", say briefly why in "issue" (e.g. "background music",
-  "overlapping voices", "language sounds like Marathi", "too short").
-- Set "language" to the language you hear (e.g. "Hindi", "English", "Hindi+English").
+  "overlapping voices", "unsure if Marathi or Hindi", "too short").
+- Set "language" to the language you hear (e.g. "Hindi", "Tamil", "Hindi+English").
 
 Return one result for every segment number you were given."""
 
-ROMAN_RULE = (" Use simple, common romanisation without accent marks, the way people "
-              "type Hindi in Roman letters (e.g. \"kya kar rahe ho\", \"main ghar ja raha hoon\").")
+
+
+def build_prompt(script, language):
+    """The instructions for Gemini, for the chosen script and episode language."""
+    if language == AUTO:
+        language_line = ("The language may be Hindi, Tamil, Telugu, Kannada, English or another "
+                         "Indian language, often mixed with English words.")
+        language_check = "you are not sure which language it is, "
+        native = ("the native script of the language being spoken (e.g. Devanagari for Hindi, "
+                  "Tamil script for Tamil, Telugu script for Telugu, Kannada script for Kannada)")
+        example = ('Hindi "kya kar rahe ho", Tamil "enna panra", Telugu "em chestunnavu"')
+    else:
+        language_line = (f"The dialogue is in {language}, often mixed with English words. "
+                         f"If a segment is clearly in another language, transcribe it in that "
+                         f"language and say so in \"issue\".")
+        language_check = f"it is not in {language}, "
+        native = f"{LANGUAGES[language]}, the native script of {language}"
+        example = (f'{language} "{ROMAN_EXAMPLES[language]}"' if language in ROMAN_EXAMPLES
+                   else "")
+    if script == "roman":
+        target = "Roman (Latin) letters"
+        rule = (" Use simple, common romanisation without accent marks, the way people "
+                "type their language in Roman letters" + (f" (e.g. {example})." if example else "."))
+    else:
+        target, rule = native, ""
+    return PROMPT.format(language_line=language_line, language_check=language_check,
+                         script=target, roman_rule=rule)
+
 
 SCHEMA = {
     "type": "ARRAY",
@@ -151,11 +199,9 @@ def _post(body, key):
             raise RuntimeError(f"Could not reach Gemini: {exc}") from exc
 
 
-def transcribe_batch(audio, batch, key, script):
+def transcribe_batch(audio, batch, key, script, language):
     """Send one batch to Gemini; returns {segment index: result dict}."""
-    prompt = PROMPT.format(script=SCRIPTS[script],
-                           roman_rule=ROMAN_RULE if script == "roman" else "")
-    parts = [{"text": prompt}]
+    parts = [{"text": build_prompt(script, language)}]
     for number, (_index, start, end) in enumerate(batch, start=1):
         parts.append({"text": f"Segment {number}:"})
         parts.append({"inline_data": {
@@ -186,23 +232,26 @@ def transcribe_batch(audio, batch, key, script):
     return results
 
 
-def transcribe_segments(audio, segments, script="roman", progress=print):
+def transcribe_segments(audio, segments, script="roman", language="Hindi", progress=print):
     """Transcribe every (start, end) segment. Returns one dict per segment:
     {"text", "confidence", "language", "issue"}. Never raises for a failed batch:
     those segments come back with confidence "failed" so they get flagged."""
     if script not in SCRIPTS:
         raise ValueError(f"script must be one of {', '.join(SCRIPTS)}")
+    if language != AUTO and language not in LANGUAGES:
+        raise ValueError(f"language must be one of {', '.join(LANGUAGES)} or {AUTO}")
     key = api_key()
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not set (add it to the .env file next to tcr_mark.py)")
 
     batches = make_batches(segments)
-    progress(f"Transcribing {len(segments)} segments with {MODEL} in {len(batches)} requests...")
+    progress(f"Transcribing {len(segments)} segments ({'auto-detect' if language == AUTO else language}) "
+             f"with {MODEL} in {len(batches)} requests...")
     results = {}
 
     def run(batch):
         try:
-            return transcribe_batch(audio, batch, key, script), None
+            return transcribe_batch(audio, batch, key, script, language), None
         except Exception as exc:   # one bad batch must not lose the whole file
             return {}, f"segments {batch[0][0] + 1}-{batch[-1][0] + 1}: {exc}"
 

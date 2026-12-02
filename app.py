@@ -59,14 +59,22 @@ PARAMS = [
     ("transcribe", "--transcribe", True, "bool", "Transcribe dialogue", "",
      "Gemini writes what is said in each subtitle, and a CSV table is made too. "
      "Lines it could not understand are marked CHECK."),
+    ("language", "--language", "Hindi", "select", "Language spoken", "",
+     "The language of the dialogue, so Gemini doesn't have to guess. Choose Auto-detect "
+     "for mixed or unknown files."),
     ("script", "--script", "roman", "choice", "Transcription script", "",
      "Choose how the transcription is written."),
 ]
 
-# Options for "choice" settings: value -> label shown in the drop-down.
+# Options for "choice" (radio buttons) and "select" (drop-down) settings:
+# value -> label shown.
 CHOICES = {
+    "language": {**{name: name for name in ["Hindi", "Tamil", "Telugu", "Kannada",
+                                            "Malayalam", "Marathi", "Bengali", "Gujarati",
+                                            "Punjabi", "Odia", "English"]},
+                 "auto": "Auto-detect"},
     "script": {"roman": "Roman script (kya kar rahe ho)",
-               "native": "Devanagari script (क्या कर रहे हो)"},
+               "native": "Native script (क्या कर रहे हो, என்ன செய்கிறாய், ఏం చేస్తున్నావు)"},
 }
 
 
@@ -89,7 +97,7 @@ def build_args(form):
             continue
         raw = (form.get(key) or "").strip()
         values[key] = raw
-        if kind == "choice":
+        if kind in ("choice", "select"):
             if raw in CHOICES[key]:
                 args += [flag, raw]
             else:
