@@ -60,12 +60,13 @@ PARAMS = [
      "Gemini writes what is said in each subtitle, and a CSV table is made too. "
      "Lines it could not understand are marked CHECK."),
     ("script", "--script", "roman", "choice", "Transcription script", "",
-     "Roman letters (e.g. \"kya kar rahe ho\") or the language's own script (e.g. Devanagari)."),
+     "Choose how the transcription is written."),
 ]
 
 # Options for "choice" settings: value -> label shown in the drop-down.
 CHOICES = {
-    "script": {"roman": "Roman letters", "native": "Original script"},
+    "script": {"roman": "Roman script (kya kar rahe ho)",
+               "native": "Devanagari script (क्या कर रहे हो)"},
 }
 
 

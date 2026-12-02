@@ -34,7 +34,8 @@ RETRIES = 3
 
 SCRIPTS = {
     "roman": "Roman (Latin) letters",
-    "native": "the language's own script (e.g. Devanagari for Hindi)",
+    "native": "Devanagari script (for any language that is not written in Devanagari, "
+              "use that language's own script)",
 }
 
 PROMPT = """You are transcribing dialogue from a TV episode for a dubbing studio.
